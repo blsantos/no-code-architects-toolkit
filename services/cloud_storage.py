@@ -86,8 +86,29 @@ class S3CompatibleProvider(CloudStorageProvider):
     def upload_file(self, file_path: str) -> str:
         return upload_to_s3(file_path, self.endpoint_url, self.access_key, self.secret_key, self.bucket_name, self.region)
 
+class LocalStorageProvider(CloudStorageProvider):
+    """Stockage sur le serveur (CréaVisuel, 02/12/2026) : le fichier est rangé dans /app/videos
+    (volume toolkit_videos, servi par le conteneur videos-server derrière videos.creavisuel.pro).
+    Remplace Google Cloud Storage (compte de facturation fermé). Aucun coût externe."""
+    def __init__(self):
+        self.public_url = os.getenv('LOCAL_STORAGE_PUBLIC_URL', '').rstrip('/')
+        self.directory = os.getenv('LOCAL_STORAGE_DIR', '/app/videos')
+
+    def upload_file(self, file_path: str) -> str:
+        import shutil, uuid
+        os.makedirs(self.directory, exist_ok=True)
+        name = f"{uuid.uuid4().hex[:12]}_{os.path.basename(file_path)}"
+        target = os.path.join(self.directory, name)
+        shutil.copyfile(file_path, target)
+        os.chmod(target, 0o644)
+        return f"{self.public_url}/{name}"
+
 def get_storage_provider() -> CloudStorageProvider:
-    
+
+    # Priorité au stockage local s'il est configuré (pas de dépendance à un cloud payant)
+    if os.getenv('LOCAL_STORAGE_PUBLIC_URL'):
+        return LocalStorageProvider()
+
     if os.getenv('S3_ENDPOINT_URL'):
 
         if ('digitalocean' in os.getenv('S3_ENDPOINT_URL').lower()):
